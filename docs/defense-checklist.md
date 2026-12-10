@@ -1,4 +1,4 @@
-# Защита лабораторных №1–4
+# Защита лабораторных работ
 
 [Вернуться в README](../README.md) · [Что говорить и как объяснять код](defense-guide.md)
 
@@ -57,3 +57,18 @@
 9. Подготовить пять ответов из [control-questions-lab4.md](control-questions-lab4.md), особенно отличие `EXPOSE` от публикации `-p` и причину `HTTP_HOST=0.0.0.0` внутри контейнера.
 
 База данных и Docker Compose относятся к следующим лабораторным. При сдаче требуется показать реальные сборку и запуск: один Dockerfile без работающего контейнера не закрывает практическую часть.
+
+## Лабораторная №5
+
+1. Убедиться, что Docker Engine запущен (`docker info`) и в корне есть `.env`: `if (-not (Test-Path .env)) { Copy-Item .env.example .env }`. Выполнить `git ls-files .env .env.example` — отслеживается только шаблон.
+2. Показать `migrations/`: пары `.up.sql`/`.down.sql`, PK, FK с ON DELETE, NOT NULL, UNIQUE, CHECK и индексы FK. Объяснить порядок удаления в down-миграции.
+3. Показать `docker-compose.yml`: три сервиса, том `pgdata`, healthcheck, условия `depends_on`, отсутствие паролей.
+4. Выполнить `docker compose up --build -d` и `docker compose ps -a`: `db` — healthy, `migrate` — `Exited (0)`, `app` — Up.
+5. `docker compose logs migrate` — строки `1/u init_schema`, `2/u seed_reference_data`; `docker compose logs app` — `[CONFIG] ... loaded` и `[DATABASE] Successfully connected`.
+6. `docker compose exec db psql -U app_user -d flower_shop -c "\dt"` и запрос к `schema_migrations`: 17 таблиц, `version = 2`, `dirty = f`.
+7. `curl.exe -i http://127.0.0.1:8081/api/v1/health` — 200, `UP`. Затем `docker compose stop db`, тот же запрос — 503, `DOWN`. `docker compose start db` и через несколько секунд снова 200.
+8. Вставить корректный товар и товар с ценой `-10` командами из [lab5.md](lab5.md#запуск-и-проверка): вторая команда падает на CHECK.
+9. `docker compose down`, `docker compose up -d`, выборка из `products` — запись сохранилась.
+10. Удалить тестовый товар, выполнить откат `down -all` и `\dt` (осталась `schema_migrations`), затем `up` (таблицы вернулись). Команды — в lab5.md.
+11. Подготовить ответы из [control-questions-lab5.md](control-questions-lab5.md).
+

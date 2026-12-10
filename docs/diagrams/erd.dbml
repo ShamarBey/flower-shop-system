@@ -71,6 +71,7 @@ Table products {
   min_quantity numeric(10,3) [not null, default: 1]
   max_quantity numeric(10,3)
   is_active boolean [not null, default: true]
+  created_at timestamptz [not null]
 
   indexes {
     category_id [name: 'idx_products_category']

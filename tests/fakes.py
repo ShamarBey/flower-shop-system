@@ -1,0 +1,32 @@
+"""Заглушки внешних зависимостей для тестов без PostgreSQL."""
+
+from flower_shop.config.settings import Settings
+from flower_shop.main import Container, create_app
+from flower_shop.service.health import HealthService
+
+
+class FakeProbe:
+    def __init__(self, available: bool = True) -> None:
+        self.available = available
+
+    def is_available(self) -> bool:
+        return self.available
+
+
+def make_container(settings: Settings, probe: FakeProbe | None = None) -> Container:
+    return Container(
+        health=HealthService(
+            app_name=settings.app_name,
+            version=settings.app_version,
+            environment=settings.app_env,
+            database=probe or FakeProbe(),
+        ),
+    )
+
+
+def make_app(settings: Settings | None = None, probe: FakeProbe | None = None):
+    configuration = settings or Settings()
+    return create_app(
+        configuration,
+        container_factory=lambda s: (make_container(s, probe), lambda: None),
+    )

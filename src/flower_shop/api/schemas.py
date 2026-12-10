@@ -1,4 +1,4 @@
-"""Только реализованные HTTP-модели; полный план API — openapi.yaml."""
+"""HTTP-модели (DTO) реализованных операций; полный контракт — openapi.yaml."""
 
 from typing import Literal
 
@@ -6,7 +6,8 @@ from pydantic import BaseModel, Field
 
 
 class HealthResponse(BaseModel):
-    status: Literal["pass"]
+    status: Literal["UP", "DOWN"]
+    db: Literal["UP", "DOWN"]
     app_name: str
     version: str
     environment: Literal["development", "test", "production"]
