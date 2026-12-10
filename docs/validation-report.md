@@ -130,3 +130,21 @@ Docker Engine на сервере разработки недоступен; т�
 | П9 удаление товара без связей / с остатками | 204 / 409 |
 | Модульные тесты сервиса | 9 passed без БД (заглушки и фиксированные часы) |
 | OpenAPI и документация | `npm run validate`: 24 операции, ссылки согласованы |
+
+## Валидация и обработка ошибок — лабораторная №8
+
+Дата: 10 декабря 2026 года. Локальный сервер, PostgreSQL 16.16, проверки curl.
+
+| Проверка | Фактический результат |
+|---|---|
+| П1 несколько ошибочных полей | 400 `VALIDATION_ERROR`, в details: sku, name, price, min_quantity |
+| П2 связь полей | 400 `VALIDATION_ERROR`, поле `max_quantity` |
+| П3 неизвестное поле `role` | 400 `MALFORMED_JSON`, `unknown field` |
+| П4 синтаксис JSON | 400 `MALFORMED_JSON` |
+| П5 `limit=1000` | 400 `VALIDATION_ERROR`, поле `limit` |
+| П6 `id=abc` | 400 `VALIDATION_ERROR`, поле `product_id` |
+| П7 бизнес-правило | 400 `INVALID_INPUT` |
+| П8 не найдено | 404 `NOT_FOUND`, `X-Request-ID` = `requestId` |
+| П9 БД остановлена | 500 `INTERNAL_ERROR`, общее сообщение; в журнале `ERROR [<тот же requestId>] ... couldn't get a connection` и стек |
+| HTTP-тесты | 10 passed без БД |
+| OpenAPI | Схема `ErrorResponse` и ответ `500` у всех операций; Redocly без ошибок |

@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
 from flower_shop.api.deps import container
 from flower_shop.api.dto import CategoryResponse, ProductListResponse, ProductRequest, ProductResponse
@@ -32,8 +32,8 @@ def list_categories(service: Products) -> list[CategoryResponse]:
 @router.get("/products", response_model=ProductListResponse, operation_id="listProducts")
 def list_products(
     service: Products,
-    limit: int = 20,
-    offset: int = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
     category_id: UUID | None = None,
     product_type: ProductType | None = None,
     is_active: bool = True,

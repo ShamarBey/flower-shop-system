@@ -7,12 +7,13 @@ import uvicorn
 
 from flower_shop.config.settings import ConfigurationError, load_settings
 from flower_shop.main import create_app
+from flower_shop.request_context import configure_logging
 
 logger = logging.getLogger("flower_shop")
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    configure_logging()
     try:
         settings = load_settings()
     except ConfigurationError as error:

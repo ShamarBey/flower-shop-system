@@ -89,3 +89,11 @@
 3. Выполнить П1–П9 из [lab7.md](lab7.md) в Swagger `http://127.0.0.1:8081/docs` или curl; для П1, П6, П7 сделать снимки экрана.
 4. `.\.venv\Scripts\python.exe -m pytest tests/test_order_service.py -v` — модульные тесты без БД.
 5. Подготовить ответы из [control-questions-lab7.md](control-questions-lab7.md).
+
+## Лабораторная №8
+
+1. Показать `api/dto.py`: правила рядом с полями, `extra="forbid"`, проверки связи полей (`max_quantity`, `delivery_address`); `api/catalog.py`: `limit` 1–100, `offset` ≥ 0.
+2. Показать `api/errors.py`: один компонент обработки, коды таблицы 3, middleware `X-Request-ID`; `request_context.py` — requestId в журнале.
+3. Выполнить П1–П9 из [lab8.md](lab8.md). Для П9: `docker compose stop db`, запрос, `docker compose logs app` — строка с тем же requestId, затем `docker compose start db`. Снимки экрана для П1, П3, П9.
+4. `.\.venv\Scripts\python.exe -m pytest tests/test_api_errors.py -v`.
+5. Подготовить ответы из [control-questions-lab8.md](control-questions-lab8.md).
