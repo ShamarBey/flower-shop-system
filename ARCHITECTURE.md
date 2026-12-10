@@ -219,3 +219,11 @@ ERD переведена в SQL-миграции golang-migrate: [000001_init_sc
 `domain/` содержит модели (dataclass, деньги в `Decimal`) и доменные ошибки. `repository/interfaces.py` описывает интерфейсы репозиториев и `UnitOfWork` через `typing.Protocol`; реализации на psycopg находятся в `repository/postgres/`. Все запросы параметризованы, ошибки SQLSTATE переводятся в доменные: 23505 → `AlreadyExistsError`, 23503 → `ConflictError`, 23514/22P02 → `InvalidInputError`, отсутствие строк → `NotFoundError`.
 
 Границу транзакции задает сервис через `UnitOfWork`: одно соединение из пула, все репозитории на нем, `COMMIT` при успехе и `ROLLBACK` при исключении. Резерв товаров под заказ блокирует строки `stock_balances` через `SELECT ... FOR UPDATE` в порядке `product_id`, поэтому параллельные заказы не продают один и тот же остаток дважды. Подробности — в [docs/lab6.md](docs/lab6.md).
+
+## 17. Сервисы, валидация и авторизация — лабораторные №7–9
+
+Сервисы (`service/`) содержат бизнес-правила и получают UnitOfWork, часы, хэшер паролей и сервис токенов через конструктор (`build_services` в `main.py`). HTTP-слой (`api/`) разбирает запросы в DTO с декларативной валидацией, ошибки переводит в коды в одном месте (`api/errors.py`, формат `{"error": {...}}` и `X-Request-ID`). JWT проверяется зависимостью `current_actor`; роли — RBAC, владение заказом проверяет сервис. Подробности — [lab7.md](docs/lab7.md), [lab8.md](docs/lab8.md), [lab9.md](docs/lab9.md).
+
+## 18. Наблюдаемость и финальная сборка — лабораторная №10
+
+`GET /api/v1/health` проверяет PostgreSQL (`SELECT 1`) и отвечает 200 `UP` или 503 `DOWN`; на него опираются `HEALTHCHECK` образа и healthcheck сервиса `app` в Compose. Middleware `api/access_log.py` пишет одну JSON-запись на запрос (requestId, метод, путь, статус, время, userId) без заголовка Authorization и тел запросов. Dockerfile содержит стадии `builder`, `test` и `runtime`; сервис `tests` (профиль `test`) выполняет все тесты, включая сквозной сценарий `tests/integration/test_e2e.py`, против отдельной БД. Подробности — в [docs/lab10.md](docs/lab10.md).

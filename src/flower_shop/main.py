@@ -8,6 +8,7 @@ import logging
 from fastapi import FastAPI
 
 from flower_shop.api.auth import router as auth_router
+from flower_shop.api.access_log import register_access_log
 from flower_shop.api.bouquets import router as bouquets_router
 from flower_shop.api.catalog import router as catalog_router
 from flower_shop.api.errors import register_error_handlers
@@ -107,6 +108,9 @@ def create_app(
         description="Сервер цветочного магазина. Полный проектный контракт находится в openapi.yaml.",
         lifespan=lifespan,
     )
+    # Порядок: middleware, добавленный позже, внешний. Access log — внутри middleware
+    # requestId, поэтому видит идентификатор и итоговый статус, включая 500.
+    register_access_log(app)
     register_error_handlers(app)
     app.include_router(health_router)
     app.include_router(auth_router)

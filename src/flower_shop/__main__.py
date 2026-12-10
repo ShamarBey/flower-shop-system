@@ -21,7 +21,13 @@ def main() -> None:
         sys.exit(1)
     logger.info("[CONFIG] Environment variables loaded successfully")
     logger.info("[HTTP] Server starting on %s:%d", settings.http_host, settings.http_port)
-    uvicorn.run(create_app(settings), host=settings.http_host, port=settings.http_port, log_config=None)
+    uvicorn.run(
+        create_app(settings),
+        host=settings.http_host,
+        port=settings.http_port,
+        log_config=None,
+        access_log=False,  # заменен собственным структурированным журналом запросов
+    )
 
 
 if __name__ == "__main__":

@@ -120,3 +120,17 @@ def test_every_response_has_request_id(client):
     second = client.get("/api/v1/health")
 
     assert first.headers["X-Request-ID"] != second.headers["X-Request-ID"]
+
+
+def test_access_log_has_request_fields_and_no_secrets(client, caplog):
+    import json as _json
+
+    with caplog.at_level(logging.INFO, logger="flower_shop.access"):
+        response = client.get("/api/v1/health?token=secret", headers={"Authorization": "Bearer secret-token"})
+
+    record = next(r for r in caplog.records if r.name == "flower_shop.access")
+    entry = _json.loads(record.getMessage())
+    assert entry["requestId"] == response.headers["X-Request-ID"]
+    assert (entry["method"], entry["path"], entry["status"]) == ("GET", "/api/v1/health", 200)
+    assert entry["latency_ms"] >= 0
+    assert "secret" not in record.getMessage()

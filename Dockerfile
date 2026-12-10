@@ -15,6 +15,19 @@ COPY src/ ./src/
 RUN /opt/venv/bin/python -m pip install --no-deps .
 
 
+# Стадия тестов: docker compose --profile test run --rm tests.
+# В runtime-образ тесты и инструменты разработки не попадают.
+FROM builder AS test
+
+COPY requirements-dev.txt ./
+RUN /opt/venv/bin/python -m pip install -r requirements-dev.txt
+COPY tests/ ./tests/
+COPY migrations/ ./migrations/
+ENV PATH="/opt/venv/bin:${PATH}" \
+    PYTHONDONTWRITEBYTECODE=1
+CMD ["python", "-m", "pytest", "-p", "no:cacheprovider", "-v"]
+
+
 FROM python:3.13-slim AS runtime
 
 ENV PATH="/opt/venv/bin:${PATH}" \

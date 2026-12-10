@@ -106,3 +106,13 @@
 4. `docker compose up --build -d`, `seed-demo`, `create-user --role ADMIN`, затем П1–П9 из [lab9.md](lab9.md#запуск-и-приемочные-проверки). Снимки экрана для П1, П5, П7, П9.
 5. `.\.venv\Scripts\python.exe -m pytest tests/test_auth_api.py tests/test_order_service.py -v` — тесты безопасности и переходов статусов.
 6. Подготовить ответы из [control-questions-lab9.md](control-questions-lab9.md).
+
+## Лабораторная №10
+
+1. Чистый запуск: `docker compose down -v`, затем `docker compose up --build -d`; `docker compose ps -a` — `db` и `app` healthy, `migrate` — `Exited (0)` (П1).
+2. `curl.exe -i http://127.0.0.1:8081/api/v1/health` — 200 `UP/UP` (П2); `docker compose stop db`, повторить — 503 `DOWN/DOWN`, затем `docker compose start db` (П3).
+3. Выполнить несколько запросов из README (регистрация, вход, заказ), затем `docker compose logs --tail=20 app` — JSON-записи с requestId, методом, путем, статусом, `latency_ms`, без паролей и токенов (П4).
+4. `docker compose --profile test run --rm tests` — все тесты проходят, код выхода 0 (П5).
+5. `npm ci`, `npm run validate` — 0 ошибок (П6). `git status --ignored`, `git ls-files .env` — `.env` не отслеживается (П7).
+6. Демонстрация ролей: клиент (регистрация, заказ), администратор (`create-user --role ADMIN`, создание товара) в Swagger `http://127.0.0.1:8081/docs` через Authorize.
+7. Подготовить ответы из [control-questions-lab10.md](control-questions-lab10.md).
