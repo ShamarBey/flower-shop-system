@@ -1,7 +1,9 @@
 """Заглушки внешних зависимостей для тестов без PostgreSQL."""
 
 from flower_shop.config.settings import Settings
-from flower_shop.main import Container, create_app
+from unittest.mock import MagicMock
+
+from flower_shop.main import Container, build_services, create_app
 from flower_shop.service.health import HealthService
 
 
@@ -14,14 +16,13 @@ class FakeProbe:
 
 
 def make_container(settings: Settings, probe: FakeProbe | None = None) -> Container:
-    return Container(
-        health=HealthService(
-            app_name=settings.app_name,
-            version=settings.app_version,
-            environment=settings.app_env,
-            database=probe or FakeProbe(),
-        ),
+    health = HealthService(
+        app_name=settings.app_name,
+        version=settings.app_version,
+        environment=settings.app_env,
+        database=probe or FakeProbe(),
     )
+    return build_services(health, uow=MagicMock(side_effect=AssertionError("no database in unit tests")))
 
 
 def make_app(settings: Settings | None = None, probe: FakeProbe | None = None):

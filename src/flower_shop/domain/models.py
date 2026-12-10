@@ -195,3 +195,21 @@ class StockMovement:
     order_id: UUID | None = None
     id: UUID | None = None
     created_at: datetime | None = None
+
+
+STAFF_ROLES = (Role.MANAGER, Role.ADMIN)
+
+
+@dataclass(frozen=True, slots=True)
+class Actor:
+    """Кто выполняет операцию. Сервис получает его как значение, а не из HTTP."""
+
+    user_id: UUID
+    roles: tuple[Role, ...] = (Role.CUSTOMER,)
+
+    def has_any_role(self, *roles: Role) -> bool:
+        return any(role in self.roles for role in roles)
+
+    @property
+    def is_staff(self) -> bool:
+        return self.has_any_role(*STAFF_ROLES)
