@@ -1,5 +1,7 @@
 # Информационная система цветочного магазина
 
+[![CI](https://github.com/ShamarBey/flower-shop-system/actions/workflows/ci.yml/badge.svg)](https://github.com/ShamarBey/flower-shop-system/actions/workflows/ci.yml)
+
 Информационная система управления заказами и товарными запасами цветочного магазина с интерактивным конструктором букетов.
 
 Клиент собирает букет в конструкторе, сразу видит цену и наличие, оформляет заказ на доставку или самовывоз и отменяет его, пока сборка не началась. Сотрудники ведут каталог, склад и статусы заказов. Проект выполнен как сквозная учебная работа по разработке серверного приложения (ЛР1–10).
@@ -41,6 +43,8 @@ docker compose exec -e NEW_USER_PASSWORD=AdminPass123 app python -m flower_shop.
 ```powershell
 docker compose --profile test run --rm tests
 ```
+
+Те же проверки (чистый запуск Compose, health 200/503, журнал, все тесты в контейнере) автоматически выполняет GitHub Actions — [ci.yml](.github/workflows/ci.yml).
 
 Локально без Docker-образа тестов: `.\.venv\Scripts\python.exe -m pytest` (интеграционные тесты выполняются при заданной `TEST_DATABASE_URL`).
 
