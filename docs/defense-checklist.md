@@ -72,3 +72,12 @@
 10. Удалить тестовый товар, выполнить откат `down -all` и `\dt` (осталась `schema_migrations`), затем `up` (таблицы вернулись). Команды — в lab5.md.
 11. Подготовить ответы из [control-questions-lab5.md](control-questions-lab5.md).
 
+## Лабораторная №6
+
+1. Показать `src/flower_shop/domain` (модели и ошибки) и `repository/interfaces.py` — интерфейсы объявлены отдельно от `repository/postgres`.
+2. Открыть `repository/postgres/products.py` и `users.py`: только параметры `%(name)s`, явные столбцы, `RETURNING`, сортировка с `id`, ограничение limit, проверка числа затронутых строк.
+3. Открыть `repository/postgres/db.py` и пройти таблицу ошибок из [lab6.md](lab6.md#преобразование-ошибок).
+4. Поднять БД: `docker compose up -d db migrate`. Один раз создать тестовую БД: `docker compose exec db psql -U app_user -d flower_shop -c "CREATE DATABASE flower_shop_test;"`.
+5. `$env:TEST_DATABASE_URL = "postgresql://app_user:change_me@localhost:5432/flower_shop_test"`, затем `.\.venv\Scripts\python.exe -m pytest tests/integration -v` — все тесты PASSED.
+6. Показать в выводе шесть сценариев методички и тест конкурентного резерва; объяснить `SELECT ... FOR UPDATE`.
+7. Подготовить ответы из [control-questions-lab6.md](control-questions-lab6.md).
