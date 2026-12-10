@@ -1,4 +1,4 @@
-# Проверка лабораторных №1–4
+# Проверка лабораторных работ
 
 Дата: 22 октября 2026 года.
 
@@ -74,3 +74,26 @@
 Особенность этой Windows-среды: перед сборкой Docker Desktop не запускался из-за недоступных старых Unix-сокетов. При остановленном Desktop каталоги `%LOCALAPPDATA%/Docker/run` и `%LOCALAPPDATA%/docker-secrets-engine` переименованы с суффиксом `.lab4-stale-<дата-время>` и созданы заново; старые каталоги сохранены. Сброс Docker, удаление образов, дисков WSL и томов не выполнялись. Такой обход описан в [трекере Docker Desktop](https://github.com/docker/desktop-feedback/issues/554). После первой успешной проверки контейнера Desktop завершился с ошибкой собственного `com.docker.build`; причина этого завершения не установлена. После повторного запуска Desktop сборка уже находилась локально, а проверки HTTP и полного жизненного цикла контейнера выполнены успешно. При повторении сбоя нужно диагностировать Desktop; успешный ответ health не гарантирует исправность его фоновых служб.
 
 Сборка и запуск проверены реально. Образ не публиковался в реестр. PostgreSQL, Docker Compose и бизнес-операции в лабораторную №4 не включены. Порядок повторения и защиты — в [lab4.md](lab4.md) и [defense-checklist.md](defense-checklist.md).
+
+## PostgreSQL, миграции и Compose — лабораторная №5
+
+Дата: 10 декабря 2026 года. Требования сверены со всеми 14 страницами `Lab#05_PostgreSQL_migrations_Docker_Compose.pdf`. Проверки выполнены на Linux-сервере разработки: PostgreSQL 16.16, golang-migrate 4.18.1, Python 3.13.
+
+| Проверка | Фактический результат |
+|---|---|
+| Применение миграций | `migrate up`: `1/u init_schema`, `2/u seed_reference_data`; `\dt` показал 17 таблиц и `schema_migrations` |
+| Версия миграций | `SELECT version, dirty FROM schema_migrations` → `2 | f` |
+| Откат и повторное применение | `migrate down -all` оставил только `schema_migrations`; повторный `up` восстановил все таблицы |
+| Ограничения целостности | Автотесты: CHECK (отрицательная цена, доставка без адреса), FK (несуществующая категория), UNIQUE (код роли), RESTRICT (категория с товарами) |
+| Индексы FK | Автотест по `pg_constraint`/`pg_index`: у каждого внешнего ключа есть индекс с этим столбцом первым |
+| Пропущенная конфигурация | `python -m flower_shop` без `DB_*`: код 1 и сообщения `[CONFIG] required environment variable DB_HOST is not set` и т. д. |
+| Подключение и пул | Журнал: `[CONFIG] Environment variables loaded successfully`, `[DATABASE] Successfully connected to PostgreSQL ... (pool max 10)` |
+| Повторные попытки | Автотест: недоступный порт → три попытки с паузами 1 и 2 секунды, затем понятная ошибка |
+| Health при работающей БД | `curl -i .../api/v1/health` → `200 OK`, `status: UP`, `db: UP` |
+| Health при остановленной БД | После остановки PostgreSQL → `503 Service Unavailable`; после запуска снова `UP` без перезапуска API |
+| Compose-файл | `docker compose --env-file .env.example config --quiet` — без ошибок; подстановка `${...}` и `$$` проверена в выводе `config` |
+| Автотесты | Без БД — 27 passed, 8 skipped; с `TEST_DATABASE_URL` — 35 passed |
+| Документация | `npm run diagrams` перестроил ERD после добавления `products.created_at`; `npm run validate` успешен |
+
+На сервере разработки у пользователя нет доступа к Docker Engine. Поэтому `docker compose up`, сохранность данных в томе после `down`/`up` и `docker compose stop db` проверяются на компьютере сдающего перед защитой по [чек-листу](defense-checklist.md#лабораторная-5). Те же SQL-файлы, тот же мигратор и тот же код сервера проверены на PostgreSQL 16 вне контейнера.
+

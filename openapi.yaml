@@ -15,7 +15,7 @@ servers:
 
 tags:
   - name: Health
-    description: Работоспособность серверного процесса (реализовано в лабораторной №3)
+    description: Состояние сервиса и PostgreSQL (лабораторные №3 и №5)
   - name: Auth
     description: Регистрация, вход и текущий пользователь
   - name: Catalog
@@ -34,13 +34,19 @@ paths:
   /health:
     get:
       tags: [Health]
-      summary: Проверить работоспособность серверного процесса
+      summary: Проверить состояние сервиса и доступность PostgreSQL
       operationId: getHealth
       security: []
-      description: Публичная проверка жизни процесса. Не проверяет готовность PostgreSQL или Redis. uptime — секунды с запуска сервиса по монотонным часам.
+      description: Публичная проверка. Выполняет SELECT 1 через пул соединений. При доступной БД — 200 и status UP, при недоступной — 503 и status DOWN. uptime — секунды с запуска сервиса по монотонным часам.
       responses:
         '200':
-          description: Процесс работает
+          description: Сервис и PostgreSQL доступны
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: PostgreSQL недоступна
           content:
             application/json:
               schema:
@@ -704,11 +710,15 @@ components:
   schemas:
     HealthResponse:
       type: object
-      required: [status, app_name, version, environment, uptime]
+      required: [status, db, app_name, version, environment, uptime]
       properties:
         status:
           type: string
-          enum: [pass]
+          enum: [UP, DOWN]
+        db:
+          type: string
+          enum: [UP, DOWN]
+          description: Результат запроса SELECT 1 к PostgreSQL
         app_name:
           type: string
           example: Flower Shop API

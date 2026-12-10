@@ -35,6 +35,6 @@ EXPOSE 8000
 
 # Только стандартная библиотека: curl и дополнительные пакеты не нужны.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["python", "-c", "import json, os, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('HTTP_PORT', '8000') + '/api/v1/health', timeout=3); assert r.status == 200 and json.load(r)['status'] == 'pass'"]
+    CMD ["python", "-c", "import json, os, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('HTTP_PORT', '8000') + '/api/v1/health', timeout=3); assert r.status == 200 and json.load(r)['status'] == 'UP'"]
 
 CMD ["python", "-m", "flower_shop"]
