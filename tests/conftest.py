@@ -14,6 +14,8 @@ CONFIG_VARIABLES = (
     "DB_PASSWORD",
     "DB_NAME",
     "DB_MAX_CONNS",
+    "JWT_SECRET",
+    "JWT_TTL",
 )
 
 TEST_DB_ENV = {
@@ -21,6 +23,7 @@ TEST_DB_ENV = {
     "DB_USER": "test_user",
     "DB_PASSWORD": "test_password",
     "DB_NAME": "test_db",
+    "JWT_SECRET": "test-only-jwt-secret-0123456789abcdef",
 }
 
 

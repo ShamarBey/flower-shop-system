@@ -51,6 +51,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       DB_NAME: ${DB_NAME}
       DB_MAX_CONNS: ${DB_MAX_CONNS:-10}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (at least 32 characters)}
+      JWT_TTL: ${JWT_TTL:-3600}
     depends_on:
       db:
         condition: service_healthy

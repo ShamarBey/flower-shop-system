@@ -97,3 +97,12 @@
 3. Выполнить П1–П9 из [lab8.md](lab8.md). Для П9: `docker compose stop db`, запрос, `docker compose logs app` — строка с тем же requestId, затем `docker compose start db`. Снимки экрана для П1, П3, П9.
 4. `.\.venv\Scripts\python.exe -m pytest tests/test_api_errors.py -v`.
 5. Подготовить ответы из [control-questions-lab8.md](control-questions-lab8.md).
+
+## Лабораторная №9
+
+1. Показать `.env.example` (шаблон `JWT_SECRET`, `JWT_TTL`), `config/settings.py` (секрет обязателен, ≥ 32 символов, `SecretStr`) и `docker-compose.yml` (`${JWT_SECRET:?...}`).
+2. Показать `security/passwords.py` (bcrypt, соль в хэше) и `security/tokens.py` (claims `sub`, `role`, `roles`, `iat`, `exp`; `algorithms=["HS256"]`).
+3. Показать `api/deps.py` (`current_actor`, `require_roles`) и `service/orders.py` (`get`, `cancel` — проверка владельца, `change_status` — граф и роль флориста).
+4. `docker compose up --build -d`, `seed-demo`, `create-user --role ADMIN`, затем П1–П9 из [lab9.md](lab9.md#запуск-и-приемочные-проверки). Снимки экрана для П1, П5, П7, П9.
+5. `.\.venv\Scripts\python.exe -m pytest tests/test_auth_api.py tests/test_order_service.py -v` — тесты безопасности и переходов статусов.
+6. Подготовить ответы из [control-questions-lab9.md](control-questions-lab9.md).

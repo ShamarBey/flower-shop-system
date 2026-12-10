@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from flower_shop.domain.errors import ConflictError, InvalidInputError, NotFoundError
+from flower_shop.domain.errors import ConflictError, ForbiddenError, InvalidInputError, NotFoundError
 from flower_shop.domain.models import (
     Actor,
     BouquetDraft,
@@ -139,6 +139,69 @@ def test_customer_cannot_cancel_order_waiting_for_approval_but_manager_can():
 
     assert cancelled.status is OrderStatus.CANCELLED
     uow.stock.release.assert_called_once()
+
+
+def order_in(status: OrderStatus) -> Order:
+    return Order(id=uuid4(), customer_id=CUSTOMER.user_id, fulfillment_type=FulfillmentType.PICKUP,
+                 items=[], status=status)
+
+
+FLORIST = Actor(user_id=uuid4(), roles=(Role.FLORIST,))
+MANAGER = Actor(user_id=uuid4(), roles=(Role.MANAGER,))
+
+
+def test_florist_cannot_perform_manager_transition():
+    uow = fake_uow()
+
+    with pytest.raises(ForbiddenError):
+        service_with(uow).change_status(FLORIST, uuid4(), OrderStatus.COMPLETED)
+    uow.__enter__.assert_not_called()  # 403 по роли до чтения заказа
+
+
+def test_transition_outside_status_graph_is_conflict():
+    uow = fake_uow()
+    uow.orders.get_for_update.return_value = order_in(OrderStatus.NEW)
+
+    with pytest.raises(ConflictError, match="NEW to READY"):
+        service_with(uow).change_status(MANAGER, uuid4(), OrderStatus.READY)
+    with pytest.raises(ConflictError):
+        service_with(uow).change_status(FLORIST, uuid4(), OrderStatus.ASSEMBLING)  # NEW -> ASSEMBLING
+    uow.orders.update_status.assert_not_called()
+    uow.stock.consume.assert_not_called()
+
+
+def test_start_of_assembly_consumes_reserved_stock_and_writes_history():
+    uow = fake_uow()
+    order = order_in(OrderStatus.CONFIRMED)
+    uow.orders.get_for_update.return_value = order
+
+    updated = service_with(uow).change_status(FLORIST, order.id, OrderStatus.ASSEMBLING, "начали сборку")
+
+    assert updated.status is OrderStatus.ASSEMBLING
+    uow.stock.consume.assert_called_once_with(order.id, FLORIST.user_id)
+    uow.orders.update_status.assert_called_once_with(order.id, OrderStatus.ASSEMBLING)
+    uow.orders.add_status_history.assert_called_once_with(
+        order.id, OrderStatus.CONFIRMED, OrderStatus.ASSEMBLING, FLORIST.user_id, "начали сборку"
+    )
+
+
+def test_manager_confirms_order_without_touching_stock():
+    uow = fake_uow()
+    uow.orders.get_for_update.return_value = order_in(OrderStatus.NEW)
+
+    assert service_with(uow).change_status(MANAGER, uuid4(), OrderStatus.CONFIRMED).status is OrderStatus.CONFIRMED
+    uow.stock.consume.assert_not_called()
+
+
+def test_customer_cannot_cancel_foreign_order():
+    uow = fake_uow()
+    order = order_in(OrderStatus.NEW)
+    order.customer_id = uuid4()
+    uow.orders.get_for_update.return_value = order
+
+    with pytest.raises(ForbiddenError):
+        service_with(uow).cancel(CUSTOMER, order.id)
+    uow.stock.release.assert_not_called()
 
 
 def test_product_with_inverted_quantity_range_is_rejected():

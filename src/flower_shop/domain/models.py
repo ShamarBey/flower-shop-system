@@ -198,6 +198,12 @@ class StockMovement:
 
 
 STAFF_ROLES = (Role.MANAGER, Role.ADMIN)
+# Порядок старшинства: основная роль пользователя — первая из его ролей в этом списке.
+ROLE_PRIORITY = (Role.ADMIN, Role.MANAGER, Role.STOCKKEEPER, Role.FLORIST, Role.CUSTOMER)
+
+
+def primary_role(roles: tuple[Role, ...]) -> Role:
+    return next((role for role in ROLE_PRIORITY if role in roles), Role.CUSTOMER)
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,3 +219,7 @@ class Actor:
     @property
     def is_staff(self) -> bool:
         return self.has_any_role(*STAFF_ROLES)
+
+    @property
+    def role(self) -> Role:
+        return primary_role(self.roles)

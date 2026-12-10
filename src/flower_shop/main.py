@@ -7,21 +7,25 @@ import logging
 
 from fastapi import FastAPI
 
+from flower_shop.api.auth import router as auth_router
 from flower_shop.api.bouquets import router as bouquets_router
 from flower_shop.api.catalog import router as catalog_router
 from flower_shop.api.errors import register_error_handlers
 from flower_shop.api.health import router as health_router
+from flower_shop.api.inventory import router as inventory_router
 from flower_shop.api.orders import router as orders_router
 from flower_shop.config.settings import Settings
 from flower_shop.repository.interfaces import UnitOfWork
 from flower_shop.repository.postgres.pool import PostgresProbe, connect
 from flower_shop.repository.postgres.unit_of_work import PostgresUnitOfWorkFactory
+from flower_shop.security import BcryptPasswordHasher, JwtTokenService
+from flower_shop.service.auth import AuthService, PasswordHasher, TokenService
 from flower_shop.service.common import utc_now
 from flower_shop.service.drafts import DraftService
 from flower_shop.service.health import HealthService
+from flower_shop.service.inventory import InventoryService
 from flower_shop.service.orders import OrderService
 from flower_shop.service.products import ProductService
-from flower_shop.service.users import UserService
 
 logger = logging.getLogger("flower_shop")
 
@@ -31,21 +35,34 @@ class Container:
     """Готовые сервисы, которые HTTP-слой получает через app.state."""
 
     health: HealthService
-    users: UserService
+    tokens: TokenService
+    auth: AuthService
     products: ProductService
     drafts: DraftService
     orders: OrderService
+    inventory: InventoryService
 
 
-def build_services(health: HealthService, uow: Callable[[], UnitOfWork]) -> Container:
-    """Внедрение зависимостей: сервисы получают фабрику транзакций и часы извне."""
+def build_services(
+    health: HealthService,
+    uow: Callable[[], UnitOfWork],
+    tokens: TokenService,
+    hasher: PasswordHasher,
+) -> Container:
+    """Внедрение зависимостей: сервисы получают фабрику транзакций, часы и криптографию извне."""
     return Container(
         health=health,
-        users=UserService(uow),
+        tokens=tokens,
+        auth=AuthService(uow, hasher, tokens),
         products=ProductService(uow),
         drafts=DraftService(uow),
         orders=OrderService(uow, clock=utc_now),
+        inventory=InventoryService(uow),
     )
+
+
+def build_tokens(settings: Settings) -> JwtTokenService:
+    return JwtTokenService(settings.jwt_secret.get_secret_value(), settings.jwt_ttl)
 
 
 ContainerFactory = Callable[[Settings], tuple[Container, Callable[[], None]]]
@@ -63,7 +80,9 @@ def build_postgres_container(settings: Settings) -> tuple[Container, Callable[[]
         environment=settings.app_env,
         database=PostgresProbe(pool),
     )
-    container = build_services(health, PostgresUnitOfWorkFactory(pool))
+    container = build_services(
+        health, PostgresUnitOfWorkFactory(pool), tokens=build_tokens(settings), hasher=BcryptPasswordHasher()
+    )
     return container, pool.close
 
 
@@ -90,7 +109,9 @@ def create_app(
     )
     register_error_handlers(app)
     app.include_router(health_router)
+    app.include_router(auth_router)
     app.include_router(catalog_router)
     app.include_router(bouquets_router)
     app.include_router(orders_router)
+    app.include_router(inventory_router)
     return app
