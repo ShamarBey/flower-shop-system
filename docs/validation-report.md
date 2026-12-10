@@ -184,3 +184,19 @@ Docker Engine на сервере разработки недоступен; т�
 | П7 чистота репозитория | `.env`, `.venv`, `node_modules`, кэши не отслеживаются Git |
 
 Docker Engine на сервере разработки недоступен, поэтому П1 (`docker compose down -v && up --build`) и П5 в контейнере выполняются на компьютере сдающего по [чек-листу](defense-checklist.md#лабораторная-10). Тот же код, миграции и набор тестов проверены на PostgreSQL 16 вне контейнера.
+
+## Проверка в Docker через GitHub Actions
+
+Дата: 10 декабря 2026 года. Workflow [.github/workflows/ci.yml](../.github/workflows/ci.yml) повторяет приемочные проверки ЛР5 и ЛР10 в настоящем Docker на `ubuntu-latest` при каждом push в `main` и в каждом PR. Первый прогон — [run 48510832296](https://github.com/ShamarBey/flower-shop-system/actions/runs/48510832296), успешен.
+
+| Проверка | Фактический результат |
+|---|---|
+| Чистый запуск `docker compose down -v` + `up --build -d` | `db` — `Up (healthy)`, `migrate` — код 0 (`1/u init_schema`, `2/u seed_reference_data`), `app` — `Up (healthy)` |
+| Схема | `\dt` — таблицы системы; `schema_migrations` — `2 false` |
+| Health | 200 `db: UP`; после `docker compose stop db` — 503 `{"status":"DOWN","db":"DOWN"}`; после `start db` — снова 200 |
+| Сценарий и журнал | `seed-demo`, регистрация, вход, список заказов — успешно; в журнале `app` есть записи `flower_shop.access`, совпадений `StrongPass123`, `Bearer`, `eyJ` нет |
+| Сохранность данных | После `docker compose down` и `up -d` зарегистрированный пользователь остался в БД |
+| Все тесты в контейнере | `docker compose --profile test run --rm tests` — 100 passed |
+| Контракт | `npm ci`, `npm run validate` — успешно |
+
+Тем самым проверки, которые на сервере разработки были невозможны без доступа к Docker Engine (П1 ЛР10, сохранность тома ЛР5, тесты в контейнере), выполнены в Docker автоматически.
