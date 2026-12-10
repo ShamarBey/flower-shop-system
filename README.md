@@ -2,7 +2,69 @@
 
 Информационная система управления заказами и товарными запасами цветочного магазина с интерактивным конструктором букетов.
 
-Проект выполняется как сквозная учебная работа по разработке серверного приложения. Подготовлены архитектура предметной области, REST-контракт OpenAPI 3.0, серверный каркас FastAPI, его Docker-образ и подключение к PostgreSQL с миграциями и Docker Compose.
+Клиент собирает букет в конструкторе, сразу видит цену и наличие, оформляет заказ на доставку или самовывоз и отменяет его, пока сборка не началась. Сотрудники ведут каталог, склад и статусы заказов. Проект выполнен как сквозная учебная работа по разработке серверного приложения (ЛР1–10).
+
+## О продукте
+
+| | |
+|---|---|
+| Вариант | ИС управления заказами и товарными запасами цветочного магазина с конструктором букетов |
+| Стек | Python 3.13, FastAPI, Pydantic, PostgreSQL 16, psycopg 3 + пул, golang-migrate, PyJWT, bcrypt, Docker Compose, pytest |
+| Архитектура | Модульный монолит со слоями `api` → `service` → `repository` → PostgreSQL; подробно — [ARCHITECTURE.md](ARCHITECTURE.md), схема БД (17 таблиц, 3НФ) — [ERD](docs/diagrams/erd.svg) |
+| Роли | `CUSTOMER`, `MANAGER`, `STOCKKEEPER`, `FLORIST`, `ADMIN` |
+| API | 24 операции, контракт [openapi.yaml](openapi.yaml), Swagger работающего сервера — `http://127.0.0.1:8081/docs` |
+
+### Быстрый старт
+
+Нужен Docker Desktop с запущенным движком Linux-контейнеров. Команды PowerShell из корня репозитория:
+
+```powershell
+Copy-Item .env.example .env            # затем задайте свои DB_PASSWORD и JWT_SECRET
+docker compose up --build -d           # БД, миграции и API
+docker compose ps -a                   # db healthy, migrate Exited (0), app healthy
+curl.exe -i http://127.0.0.1:8081/api/v1/health
+docker compose exec app python -m flower_shop.cli seed-demo   # демо-товары и остатки
+```
+
+Запуск с чистого листа: `docker compose down -v`, затем `docker compose up --build -d` — БД создается заново, миграции применяются автоматически.
+
+Администратор для операций каталога и склада создается без хранения пароля в репозитории:
+
+```powershell
+docker compose exec -e NEW_USER_PASSWORD=AdminPass123 app python -m flower_shop.cli create-user --email admin@example.com --full-name "Администратор" --phone "+79990000001" --role ADMIN
+```
+
+### Тесты
+
+Все тесты (модульные, HTTP-уровня, интеграционные и сквозной сценарий) одной командой; тестовая БД создается автоматически:
+
+```powershell
+docker compose --profile test run --rm tests
+```
+
+Локально без Docker-образа тестов: `.\.venv\Scripts\python.exe -m pytest` (интеграционные тесты выполняются при заданной `TEST_DATABASE_URL`).
+
+### Примеры запросов
+
+```powershell
+$api = "http://127.0.0.1:8081/api/v1"
+# Регистрация и вход
+curl.exe -s -X POST "$api/auth/register" -H "Content-Type: application/json" -d '{\"email\":\"anna@example.com\",\"password\":\"StrongPass123\",\"full_name\":\"Анна Иванова\",\"phone\":\"+79991234567\"}'
+$token = (Invoke-RestMethod -Method Post "$api/auth/login" -ContentType "application/json" -Body '{"email":"anna@example.com","password":"StrongPass123"}').access_token
+$auth = @{ Authorization = "Bearer $token" }
+# Каталог (публичный)
+Invoke-RestMethod "$api/products?limit=10"
+# Черновик букета, позиция и заказ
+$draft = Invoke-RestMethod -Method Post "$api/bouquet-drafts" -Headers $auth -ContentType "application/json" -Body '{"name":"Для мамы"}'
+$rose = (Invoke-RestMethod "$api/products?limit=100").items | Where-Object sku -eq "ROSE-RED"
+Invoke-RestMethod -Method Post "$api/bouquet-drafts/$($draft.id)/items" -Headers $auth -ContentType "application/json" -Body (@{product_id=$rose.id; quantity=7} | ConvertTo-Json)
+$when = (Get-Date).ToUniversalTime().AddDays(1).ToString("yyyy-MM-ddTHH:mm:ssZ")
+Invoke-RestMethod -Method Post "$api/orders" -Headers $auth -ContentType "application/json" -Body (@{draft_id=$draft.id; fulfillment_type="PICKUP"; scheduled_at=$when} | ConvertTo-Json)
+# Свои заказы
+Invoke-RestMethod "$api/orders" -Headers $auth
+```
+
+Ошибки возвращаются в едином формате `{"error": {"code", "message", "details", "requestId", "timestamp"}}`; каждый ответ содержит `X-Request-ID`, по которому запрос находится в журнале `docker compose logs app`.
 
 ## С чего начать при сдаче
 
@@ -21,16 +83,17 @@
 | №7 — сервисы и CRUD | Сервисы с бизнес-правилами, CRUD товаров, конструктор букетов, создание и отмена заказа с резервом, модульные тесты сервиса | [service/](src/flower_shop/service/), [api/](src/flower_shop/api/), [описание ЛР7](docs/lab7.md) | [Вопросы №7](docs/control-questions-lab7.md) |
 | №8 — валидация и ошибки | Декларативные правила DTO, строгий JSON, единый формат ошибок, X-Request-ID в ответах и журнале, HTTP-тесты | [api/dto.py](src/flower_shop/api/dto.py), [api/errors.py](src/flower_shop/api/errors.py), [описание ЛР8](docs/lab8.md) | [Вопросы №8](docs/control-questions-lab8.md) |
 | №9 — JWT и роли | Регистрация и вход с bcrypt, JWT (HS256) в `Authorization: Bearer`, роли и проверка владельца заказа, 401/403 в едином формате, HTTP-тесты безопасности | [api/deps.py](src/flower_shop/api/deps.py), [service/auth.py](src/flower_shop/service/auth.py), [security/](src/flower_shop/security/), [описание ЛР9](docs/lab9.md) | [Вопросы №9](docs/control-questions-lab9.md) |
+| №10 — тесты и финальная сборка | Health с проверкой БД, структурированный журнал запросов, healthcheck в Compose, сквозной E2E-тест, все тесты одной командой, итоговые README и OpenAPI | [api/access_log.py](src/flower_shop/api/access_log.py), [test_e2e.py](tests/integration/test_e2e.py), [описание ЛР10](docs/lab10.md) | [Вопросы №10](docs/control-questions-lab10.md) |
 
-Работает `GET /api/v1/health` с проверкой PostgreSQL. Схема БД создается миграциями по ERD. Заказы, склад, авторизация и интерактивный конструктор пока описаны архитектурой и контрактом. Результаты выполненных проверок находятся в [отчете](docs/validation-report.md).
+Реализованы все 24 операции контракта: health, авторизация, каталог, конструктор букетов, заказы и склад. Результаты выполненных проверок находятся в [отчете](docs/validation-report.md).
 
 ### Какие страницы показывать
 
 | Адрес при запущенном окружении | Содержание | Действие на защите |
 |---|---|---|
-| `http://127.0.0.1:8080/docs/swagger-ui.html` | Полный проектный контракт, 23 операции | Развернуть запросы, ответы и схемы; отправка запросов отключена |
-| `http://127.0.0.1:8000/docs` | Работающий локальный сервер, одна операция | Выполнить health-check через Try it out → Execute |
-| `http://127.0.0.1:8081/docs` | Тот же сервер в Docker Compose вместе с PostgreSQL | Выполнить health-check, затем показать `docker compose ps -a` |
+| `http://127.0.0.1:8081/docs` | Работающий API в Docker Compose вместе с PostgreSQL | Выполнить запросы через Try it out → Execute; для защищенных — кнопка Authorize с JWT |
+| `http://127.0.0.1:8080/docs/swagger-ui.html` | Проектный контракт `openapi.yaml` | Развернуть запросы, ответы, схемы ошибок и безопасности |
+| `http://127.0.0.1:8000/docs` | Тот же сервер, запущенный без Docker | Для ЛР3 и отладки |
 
 Адреса локальные: у преподавателя они заработают после запуска проекта на его компьютере. Для просмотра исходников и диаграмм на GitHub запуск сервера не требуется.
 
@@ -123,6 +186,9 @@ Swagger UI работающего сервера: `http://127.0.0.1:8000/docs`; 
 | `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Учетная запись и база данных | обязательны |
 | `DB_MAX_CONNS` | Максимальный размер пула соединений, 1–100 | `10` |
 | `DB_HOST_PORT`, `APP_HOST_PORT` | Порты БД и API на компьютере для Docker Compose | `5432`, `8081` |
+| `JWT_SECRET` | Секрет подписи JWT, не короче 32 символов | обязательна |
+| `JWT_TTL` | Время жизни токена, секунды | `3600` |
+| `TEST_DATABASE_URL` | Тестовая БД для интеграционных тестов (в Compose задается автоматически) | не задана — интеграционные тесты пропускаются |
 
 Шаблон находится в `.env.example`. Приложение читает локальный `.env` из текущего рабочего каталога, поэтому запускайте его из корня проекта. Переменные процесса имеют приоритет над значениями `.env`. Некорректные значения конфигурации останавливают запуск с ошибкой валидации; пропущенная обязательная переменная дает сообщение `[CONFIG] required environment variable DB_HOST is not set`.
 
@@ -261,6 +327,15 @@ curl.exe -i "$api/orders?limit=5" -H "Authorization: Bearer $token"
 ```
 
 Тесты безопасности (БД не нужна): `.\.venv\Scripts\python.exe -m pytest tests/test_auth_api.py -v`. Приемочные проверки П1–П9 — в [docs/lab9.md](docs/lab9.md).
+
+## ЛР 10 — тестирование, наблюдаемость и сборка
+
+- `GET /api/v1/health` выполняет `SELECT 1`: 200 `{"status":"UP","db":"UP"}` или 503 `{"status":"DOWN","db":"DOWN"}`; на это реагирует healthcheck контейнера `app`.
+- Каждый запрос — одна JSON-строка в журнале: `requestId`, `method`, `path`, `status`, `latency_ms`, `userId`; заголовок `Authorization`, тела запросов, пароли и токены не пишутся. Просмотр: `docker compose logs --tail=20 app`.
+- Все тесты одной командой: `docker compose --profile test run --rm tests`. Сквозной сценарий — [test_e2e.py](tests/integration/test_e2e.py).
+- Проверка контракта: `npm ci`, затем `npm run validate`.
+
+Приемочные проверки П1–П7 — в [docs/lab10.md](docs/lab10.md).
 
 ## Просмотр полного проектного API — лабораторная №2
 

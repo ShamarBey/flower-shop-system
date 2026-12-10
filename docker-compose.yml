@@ -53,11 +53,31 @@ services:
       DB_MAX_CONNS: ${DB_MAX_CONNS:-10}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (at least 32 characters)}
       JWT_TTL: ${JWT_TTL:-3600}
+    healthcheck:
+      # SELECT 1 через /api/v1/health: при недоступной БД контейнер становится unhealthy.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     depends_on:
       db:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+
+  # Все автотесты одной командой: docker compose --profile test run --rm tests
+  tests:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: test
+    environment:
+      TEST_DATABASE_URL: postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}_test
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:
