@@ -1,19 +1,25 @@
-"""Заказы: создание из черновика с резервом остатков, просмотр и отмена."""
+"""Заказы: создание из черновика с резервом остатков, просмотр, смена статуса и отмена.
+
+Права на конкретный заказ (владелец или роль) проверяются здесь, а не в HTTP-слое:
+для этого нужен сам заказ, а правило должно действовать при любом способе вызова.
+"""
 
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from flower_shop.domain.errors import ConflictError, InvalidInputError, NotFoundError
+from flower_shop.domain.errors import ConflictError, ForbiddenError, InvalidInputError, NotFoundError
 from flower_shop.domain.models import (
     Actor,
     FulfillmentType,
     Order,
     OrderItem,
     OrderStatus,
+    Role,
     StockLine,
 )
+from flower_shop.repository.interfaces import clamp_page
 from flower_shop.service.common import Clock, UnitOfWorkFactory
 from flower_shop.service.drafts import check_draft
 
@@ -23,6 +29,26 @@ DELIVERY_FEE = Decimal("300.00")
 
 OWNER_CANCELLABLE = {OrderStatus.NEW, OrderStatus.CONFIRMED}
 STAFF_CANCELLABLE = OWNER_CANCELLABLE | {OrderStatus.NEEDS_APPROVAL}
+
+# Граф статусов из docs/business-rules.md (без отмены — она выполняется cancel()).
+TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
+    OrderStatus.NEW: {OrderStatus.CONFIRMED},
+    OrderStatus.CONFIRMED: {OrderStatus.ASSEMBLING, OrderStatus.NEEDS_APPROVAL},
+    OrderStatus.NEEDS_APPROVAL: {OrderStatus.CONFIRMED},
+    OrderStatus.ASSEMBLING: {OrderStatus.READY},
+    OrderStatus.READY: {OrderStatus.COMPLETED},
+}
+ORDER_VIEWERS = (Role.MANAGER, Role.FLORIST, Role.ADMIN)  # видят все заказы магазина
+STATUS_EDITORS = (Role.MANAGER, Role.FLORIST, Role.ADMIN)
+FLORIST_TARGETS = {OrderStatus.ASSEMBLING, OrderStatus.READY}  # CONFIRMED→ASSEMBLING, ASSEMBLING→READY
+
+
+@dataclass(frozen=True, slots=True)
+class OrderPage:
+    items: list[Order]
+    limit: int
+    offset: int
+    total: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,13 +117,47 @@ class OrderService:
             )
             return order
 
+    def list(self, actor: Actor, limit: int, offset: int, status: OrderStatus | None = None) -> OrderPage:
+        if actor.has_any_role(*ORDER_VIEWERS):
+            customer_id = None
+        elif actor.has_any_role(Role.CUSTOMER):
+            customer_id = actor.user_id  # клиент видит только собственные заказы
+        else:
+            raise ForbiddenError("role is not allowed to view orders")
+        limit, offset = clamp_page(limit, offset)
+        with self._uow() as uow:
+            items, total = uow.orders.list(limit, offset, customer_id=customer_id, status=status)
+        return OrderPage(items=items, limit=limit, offset=offset, total=total)
+
     def get(self, actor: Actor, order_id: UUID) -> Order:
         with self._uow() as uow:
-            return uow.orders.get_by_id(order_id)
+            order = uow.orders.get_by_id(order_id)
+        if order.customer_id != actor.user_id and not actor.has_any_role(*ORDER_VIEWERS):
+            raise ForbiddenError("access denied to another user's order")
+        return order
+
+    def change_status(self, actor: Actor, order_id: UUID, target: OrderStatus, comment: str | None = None) -> Order:
+        # Права роли проверяются до чтения заказа: ответ 403 не зависит от его состояния.
+        if not actor.has_any_role(*STATUS_EDITORS):
+            raise ForbiddenError("only manager, florist or administrator can change order status")
+        if not actor.is_staff and target not in FLORIST_TARGETS:
+            raise ForbiddenError("florist can only start assembly or mark an order ready")
+        with self._uow() as uow:
+            order = uow.orders.get_for_update(order_id)  # параллельная смена статуса ждет
+            if target not in TRANSITIONS.get(order.status, set()):
+                raise ConflictError(f"order status cannot change from {order.status} to {target}")
+            if target is OrderStatus.ASSEMBLING:
+                # Начало сборки: резерв закрывается, физический остаток списывается (SALE).
+                uow.stock.consume(order.id, actor.user_id)
+            uow.orders.update_status(order.id, target)
+            uow.orders.add_status_history(order.id, order.status, target, actor.user_id, comment)
+            return order.with_status(target)
 
     def cancel(self, actor: Actor, order_id: UUID, reason: str | None = None) -> Order:
         with self._uow() as uow:
             order = uow.orders.get_for_update(order_id)
+            if order.customer_id != actor.user_id and not actor.is_staff:
+                raise ForbiddenError("access denied to another user's order")
             if order.status is OrderStatus.CANCELLED:
                 raise ConflictError("order is already cancelled")
             allowed = STAFF_CANCELLABLE if actor.is_staff else OWNER_CANCELLABLE

@@ -148,3 +148,22 @@ Docker Engine на сервере разработки недоступен; т�
 | П9 БД остановлена | 500 `INTERNAL_ERROR`, общее сообщение; в журнале `ERROR [<тот же requestId>] ... couldn't get a connection` и стек |
 | HTTP-тесты | 10 passed без БД |
 | OpenAPI | Схема `ErrorResponse` и ответ `500` у всех операций; Redocly без ошибок |
+
+## Аутентификация и авторизация — лабораторная №9
+
+Дата: 10 декабря 2026 года. Локальный сервер, PostgreSQL 16.16, `seed-demo` и администратор из `create-user --role ADMIN`; проверки curl.
+
+| Проверка | Фактический результат |
+|---|---|
+| П1 регистрация | 201, `role: CUSTOMER`, полей `password` и `password_hash` нет |
+| П2 повторный email | 409 `CONFLICT`, `email is already registered` |
+| П3 неверный пароль | 401 `UNAUTHORIZED`, `invalid email or password`, `WWW-Authenticate: Bearer` |
+| П4 вход | 200, `access_token` (sub, role, roles, iat, exp = iat + 3600), `token_type: bearer` |
+| П5 без `Authorization` | 401 `UNAUTHORIZED`, `authentication required` |
+| П6 `Bearer invalid.token` | 401 `UNAUTHORIZED`, `invalid token` |
+| П7 `POST /products` клиентом | 403 `FORBIDDEN` |
+| П8 `POST /products` администратором | 201, `Location` |
+| П9 чужой заказ: просмотр и отмена | 403 и 403 `FORBIDDEN`; владельцу и администратору — 200 |
+| Смена статуса и склад | Флорист: `CONFIRMED` — 403, `ASSEMBLING` из `NEW` — 409, из `CONFIRMED` — 200, остаток 50 → 45; `RECEIPT` — 201, списание сверх остатка — 409 |
+| Тесты | Без БД — 68 passed, 29 skipped (17 HTTP-тестов безопасности); с `TEST_DATABASE_URL` — 97 passed |
+| OpenAPI | `bearerAuth`, ответы 401/403 у защищенных операций; Redocly без ошибок |

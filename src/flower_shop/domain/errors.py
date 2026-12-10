@@ -26,3 +26,11 @@ class ConflictError(DomainError):
 
 class InvalidInputError(DomainError):
     """Нарушение CHECK, неверный формат значения или бизнес-правила входных данных."""
+
+
+class UnauthorizedError(DomainError):
+    """Личность не установлена: нет токена, токен поврежден или истек, неверный email или пароль."""
+
+
+class ForbiddenError(DomainError):
+    """Пользователь известен, но его роль или владение ресурсом не допускают операцию."""

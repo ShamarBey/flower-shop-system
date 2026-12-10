@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     db_name: str = Field(validation_alias="DB_NAME", min_length=1)
     db_max_conns: int = Field(default=10, validation_alias="DB_MAX_CONNS", ge=1, le=100)
 
+    # JWT (ЛР9): секрет подписи HS256 только из окружения, в коде значения по умолчанию нет.
+    jwt_secret: SecretStr = Field(validation_alias="JWT_SECRET", min_length=32)
+    jwt_ttl: int = Field(default=3600, validation_alias="JWT_TTL", ge=60, le=86400)
+
     def database_conninfo(self) -> str:
         """Строка подключения libpq; спецсимволы пароля экранируются библиотекой."""
         return make_conninfo(

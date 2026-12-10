@@ -6,15 +6,17 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
     AwareDatetime,
     BaseModel,
     ConfigDict,
+    EmailStr,
     Field,
     PlainSerializer,
+    StringConstraints,
     ValidationInfo,
     field_validator,
 )
@@ -23,12 +25,19 @@ from flower_shop.domain.models import (
     BouquetDraft,
     Category,
     FulfillmentType,
+    MovementType,
     Order,
     OrderStatus,
     Product,
     ProductType,
+    Role,
+    StockBalance,
+    StockMovement,
+    User,
+    primary_role,
 )
 from flower_shop.service.drafts import DraftCheck
+from flower_shop.service.orders import OrderPage
 
 Number = Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="json")]
 
@@ -220,4 +229,123 @@ class OrderResponse(BaseModel):
                 )
                 for i in o.items
             ],
+        )
+
+
+class OrderListResponse(BaseModel):
+    items: list[OrderResponse]
+    limit: int
+    offset: int
+    total: int
+
+    @classmethod
+    def from_domain(cls, page: OrderPage) -> "OrderListResponse":
+        return cls(
+            items=[OrderResponse.from_domain(o) for o in page.items],
+            limit=page.limit, offset=page.offset, total=page.total,
+        )
+
+
+class OrderStatusUpdateRequest(RequestModel):
+    # NEW и CANCELLED не задаются вручную: заказ создается в NEW, отмена — POST /cancellations.
+    status: Literal["CONFIRMED", "NEEDS_APPROVAL", "ASSEMBLING", "READY", "COMPLETED"]
+    comment: Annotated[str, Field(max_length=1000)] | None = None
+
+
+# --- Аутентификация (ЛР9) ---
+
+# Пароль не обрезается по краям (пробелы — часть пароля). bcrypt учитывает только 72 байта,
+# поэтому длиннее запрещено и в символах, и в байтах UTF-8.
+# repr=False: значение пароля не попадает в журнал даже при выводе модели.
+Password = Annotated[str, StringConstraints(strip_whitespace=False, min_length=8, max_length=72), Field(repr=False)]
+Email = Annotated[EmailStr, Field(max_length=255)]
+
+
+def password_fits_bcrypt(value: str) -> str:
+    if len(value.encode("utf-8")) > 72:
+        raise ValueError("must be at most 72 bytes in UTF-8")
+    return value
+
+
+class RegisterRequest(RequestModel):
+    email: Email
+    password: Password
+    full_name: Annotated[str, Field(min_length=2, max_length=255)]
+    phone: Annotated[str, Field(min_length=10, max_length=30, pattern=r"^\+?[0-9][0-9 ()-]+$")]
+
+    _password_bytes = field_validator("password")(password_fits_bcrypt)
+
+
+class LoginRequest(RequestModel):
+    email: Email
+    password: Annotated[str, StringConstraints(strip_whitespace=False, min_length=1, max_length=72), Field(repr=False)]
+
+
+class UserResponse(BaseModel):
+    """Без password и password_hash: эти поля в DTO ответа отсутствуют."""
+
+    id: UUID
+    email: str
+    full_name: str
+    phone: str | None
+    role: Role
+    roles: list[Role]
+    created_at: datetime | None
+
+    @classmethod
+    def from_domain(cls, u: User) -> "UserResponse":
+        return cls(
+            id=u.id, email=u.email, full_name=u.full_name, phone=u.phone,
+            role=primary_role(u.roles), roles=list(u.roles), created_at=u.created_at,
+        )
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+    user: UserResponse
+
+
+# --- Склад ---
+
+class StockBalanceResponse(BaseModel):
+    warehouse_id: UUID
+    product_id: UUID
+    on_hand: Number
+    reserved: Number
+    available: Number
+
+    @classmethod
+    def from_domain(cls, b: StockBalance) -> "StockBalanceResponse":
+        return cls(warehouse_id=b.warehouse_id, product_id=b.product_id,
+                   on_hand=b.on_hand, reserved=b.reserved, available=b.available)
+
+
+class StockMovementRequest(RequestModel):
+    warehouse_id: UUID
+    product_id: UUID
+    movement_type: Literal["RECEIPT", "WRITE_OFF"]
+    quantity: Quantity
+    reason: Annotated[str, Field(min_length=1, max_length=255)]
+    order_id: UUID | None = None
+
+
+class StockMovementResponse(BaseModel):
+    id: UUID
+    warehouse_id: UUID
+    product_id: UUID
+    movement_type: MovementType
+    quantity: Number
+    reason: str
+    order_id: UUID | None
+    created_by: UUID
+    created_at: datetime
+
+    @classmethod
+    def from_domain(cls, m: StockMovement) -> "StockMovementResponse":
+        return cls(
+            id=m.id, warehouse_id=m.warehouse_id, product_id=m.product_id, movement_type=m.movement_type,
+            quantity=m.quantity, reason=m.reason, order_id=m.order_id,
+            created_by=m.created_by, created_at=m.created_at,
         )

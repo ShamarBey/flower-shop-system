@@ -21,8 +21,10 @@ from flower_shop.domain.errors import (
     AlreadyExistsError,
     ConflictError,
     DomainError,
+    ForbiddenError,
     InvalidInputError,
     NotFoundError,
+    UnauthorizedError,
 )
 from flower_shop.request_context import request_id_var
 
@@ -33,6 +35,8 @@ REQUEST_ID_HEADER = "X-Request-ID"
 # Доменная ошибка → (HTTP-статус, машиночитаемый код)
 DOMAIN_ERRORS: list[tuple[type[DomainError], int, str]] = [
     (InvalidInputError, 400, "INVALID_INPUT"),
+    (UnauthorizedError, 401, "UNAUTHORIZED"),
+    (ForbiddenError, 403, "FORBIDDEN"),
     (NotFoundError, 404, "NOT_FOUND"),
     (AlreadyExistsError, 409, "CONFLICT"),
     (ConflictError, 409, "CONFLICT"),
@@ -45,6 +49,7 @@ MALFORMED_TYPES = {"json_invalid", "extra_forbidden", "model_attributes_type", "
 def error_response(
     status: int, code: str, message: str, details: list[dict[str, str]] | None = None
 ) -> JSONResponse:
+    """Ответ единого формата; для 401 добавляется WWW-Authenticate: Bearer (RFC 6750)."""
     request_id = request_id_var.get()
     body = {
         "error": {
@@ -55,7 +60,10 @@ def error_response(
             "timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
     }
-    return JSONResponse(status_code=status, content=body, headers={REQUEST_ID_HEADER: request_id})
+    headers = {REQUEST_ID_HEADER: request_id}
+    if status == 401:
+        headers["WWW-Authenticate"] = "Bearer"
+    return JSONResponse(status_code=status, content=body, headers=headers)
 
 
 def field_name(location: tuple[Any, ...]) -> str:

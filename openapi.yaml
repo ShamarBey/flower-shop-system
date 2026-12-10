@@ -58,6 +58,7 @@ paths:
       summary: Регистрация клиента
       operationId: registerCustomer
       security: []
+      description: Публичная операция. Создает пользователя с ролью CUSTOMER, пароль сохраняется только как bcrypt-хэш. Email уникален без учета регистра; повтор возвращает 409 CONFLICT «email is already registered». Ответ не содержит password и password_hash.
       requestBody:
         required: true
         content:
@@ -88,6 +89,7 @@ paths:
       summary: Вход в систему
       operationId: login
       security: []
+      description: Публичная операция. При успехе выдает JWT (HS256, claims sub = id пользователя, role — основная роль, roles, iat, exp) со сроком жизни JWT_TTL секунд. Неизвестный email, неверный пароль и неактивная учетная запись дают одинаковый ответ 401 UNAUTHORIZED «invalid email or password».
       requestBody:
         required: true
         content:
@@ -113,6 +115,7 @@ paths:
       tags: [Auth]
       summary: Получить текущего пользователя
       operationId: getCurrentUser
+      description: Профиль владельца токена. Если пользователь удален или деактивирован после выдачи токена, возвращается 401.
       responses:
         '200':
           description: Профиль текущего пользователя
@@ -149,7 +152,7 @@ paths:
       summary: Получить каталог товаров
       operationId: listProducts
       security: []
-      description: Публичный каталог. Неактивные товары видят только менеджер и администратор с действительным JWT; для остальных is_active=false возвращает 403.
+      description: Публичный каталог, токен не обязателен. Неактивные товары видят только менеджер и администратор с действительным JWT; для остальных is_active=false возвращает 403. Если заголовок Authorization передан, токен проверяется, и недействительный токен дает 401.
       parameters:
         - $ref: '#/components/parameters/CategoryIdQuery'
         - name: product_type
@@ -174,6 +177,8 @@ paths:
                 $ref: '#/components/schemas/ProductListResponse'
         '400':
           $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -474,6 +479,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/OrderListResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -542,7 +549,7 @@ paths:
       tags: [Orders]
       summary: Изменить статус заказа
       operationId: updateOrderStatus
-      description: Менеджер и администратор проводят допустимые переходы. Флорист может только CONFIRMED -> ASSEMBLING и ASSEMBLING -> READY. Недопустимая для роли операция возвращает 403, переход из неподходящего состояния — 409. Для отмены используется операция cancelOrder, которая освобождает резерв.
+      description: Менеджер и администратор проводят допустимые переходы. Флорист может только CONFIRMED -> ASSEMBLING и ASSEMBLING -> READY. Недопустимая для роли операция возвращает 403, переход из неподходящего состояния — 409. Переход CONFIRMED -> ASSEMBLING списывает зарезервированные товары (движение SALE). Строка заказа блокируется на время транзакции, переход записывается в историю статусов. Для отмены используется операция cancelOrder, которая освобождает резерв.
       parameters:
         - $ref: '#/components/parameters/OrderIdPath'
       requestBody:
@@ -576,7 +583,7 @@ paths:
       tags: [Orders]
       summary: Отменить заказ
       operationId: cancelOrder
-      description: Владелец может отменить только NEW или CONFIRMED; менеджер и администратор — также NEEDS_APPROVAL. Для ASSEMBLING, READY, COMPLETED и CANCELLED возвращается 409. Изменение статуса, запись истории и освобождение резерва выполняются атомарно.
+      description: Владелец может отменить только NEW или CONFIRMED; менеджер и администратор — также NEEDS_APPROVAL. Другой клиент, флорист или кладовщик получает 403. Для ASSEMBLING, READY, COMPLETED и CANCELLED возвращается 409. Изменение статуса, запись истории и освобождение резерва выполняются атомарно.
       parameters:
         - $ref: '#/components/parameters/OrderIdPath'
       requestBody:
@@ -608,7 +615,7 @@ paths:
       tags: [Inventory]
       summary: Получить складские остатки
       operationId: listStockBalances
-      description: Доступно кладовщику, менеджеру и администратору.
+      description: Доступно кладовщику, менеджеру и администратору. available = on_hand - reserved; only_available=true оставляет строки с available > 0.
       parameters:
         - name: warehouse_id
           in: query
@@ -632,6 +639,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/StockBalanceResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -664,6 +673,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '500':
@@ -675,6 +686,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: 'JWT из POST /auth/login в заголовке Authorization: Bearer <token>. Подпись HS256 секретом JWT_SECRET, срок жизни JWT_TTL секунд.'
 
   parameters:
     ProductIdPath:
@@ -744,13 +756,19 @@ components:
 
   responses:
     Unauthorized:
-      description: Требуется аутентификация
+      description: UNAUTHORIZED — нет заголовка Authorization, токен поврежден, подписан другим ключом или истек; при входе — неверный email или пароль
+      headers:
+        WWW-Authenticate:
+          description: Схема аутентификации
+          schema:
+            type: string
+            example: Bearer
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Forbidden:
-      description: Недостаточно прав
+      description: FORBIDDEN — пользователь аутентифицирован, но роль не допускает операцию или ресурс принадлежит другому пользователю
       content:
         application/json:
           schema:
@@ -815,7 +833,8 @@ components:
       enum: [CUSTOMER, MANAGER, STOCKKEEPER, FLORIST, ADMIN]
     UserResponse:
       type: object
-      required: [id, email, full_name, roles]
+      description: Данные пользователя без password и password_hash.
+      required: [id, email, full_name, phone, role, roles, created_at]
       properties:
         id:
           $ref: '#/components/schemas/UUID'
@@ -830,21 +849,32 @@ components:
           type: string
           nullable: true
           example: '+79991234567'
+        role:
+          description: Основная роль по старшинству ADMIN > MANAGER > STOCKKEEPER > FLORIST > CUSTOMER
+          allOf:
+            - $ref: '#/components/schemas/UserRole'
         roles:
           type: array
           items:
             $ref: '#/components/schemas/UserRole'
+        created_at:
+          type: string
+          format: date-time
     RegisterRequest:
       type: object
+      additionalProperties: false
       required: [email, password, full_name, phone]
       properties:
         email:
           type: string
           format: email
+          maxLength: 255
         password:
           type: string
           format: password
           minLength: 8
+          maxLength: 72
+          description: Не более 72 байт в UTF-8 (ограничение bcrypt)
         full_name:
           type: string
           minLength: 2
@@ -853,16 +883,22 @@ components:
           type: string
           minLength: 10
           maxLength: 30
+          pattern: '^\+?[0-9][0-9 ()-]+$'
+          example: '+79991234567'
     LoginRequest:
       type: object
+      additionalProperties: false
       required: [email, password]
       properties:
         email:
           type: string
           format: email
+          maxLength: 255
         password:
           type: string
           format: password
+          minLength: 1
+          maxLength: 72
     TokenResponse:
       type: object
       required: [access_token, token_type, expires_in, user]
@@ -1167,6 +1203,7 @@ components:
           type: integer
     OrderStatusUpdateRequest:
       type: object
+      additionalProperties: false
       required: [status]
       properties:
         status:
@@ -1205,6 +1242,7 @@ components:
       enum: [RECEIPT, WRITE_OFF]
     StockMovementRequest:
       type: object
+      additionalProperties: false
       required: [warehouse_id, product_id, movement_type, quantity, reason]
       properties:
         warehouse_id:

@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 import pytest
 
 from flower_shop.domain.errors import ConflictError, InvalidInputError, NotFoundError
-from tests.fakes import make_app
+from flower_shop.domain.models import Role
+from tests.fakes import auth_header, make_app
 
 VALID_PRODUCT = {
     "category_id": "10000000-0000-0000-0000-000000000001",
@@ -27,7 +28,9 @@ def products():
 
 @pytest.fixture
 def client(products):
-    with TestClient(make_app(products=products, users=MagicMock()), raise_server_exceptions=False) as test_client:
+    # С ЛР9 изменение каталога требует JWT менеджера; публичные запросы токен не мешает.
+    with TestClient(make_app(products=products), headers=auth_header(Role.MANAGER),
+                    raise_server_exceptions=False) as test_client:
         yield test_client
 
 
@@ -60,7 +63,7 @@ def test_relation_between_two_fields_is_validated(client):
 def test_delivery_without_address_is_rejected_by_dto(client):
     body = {"draft_id": str(uuid4()), "fulfillment_type": "DELIVERY", "scheduled_at": "2027-01-15T09:00:00Z"}
 
-    error = assert_error(client.post("/api/v1/orders", json=body, headers={"X-User-Id": str(uuid4())}), 400, "VALIDATION_ERROR")
+    error = assert_error(client.post("/api/v1/orders", json=body), 400, "VALIDATION_ERROR")
 
     assert error["details"][0]["field"] == "delivery_address"
 
