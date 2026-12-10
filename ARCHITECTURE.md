@@ -213,3 +213,8 @@ ERD переведена в SQL-миграции golang-migrate: [000001_init_sc
 
 Сервер читает `DB_*` из окружения и открывает пул psycopg размером `DB_MAX_CONNS` с повторными попытками при старте. Пул и проверка доступности находятся в `repository/postgres`; `HealthService` получает проверку через интерфейс и не зависит от драйвера. `GET /api/v1/health` выполняет `SELECT 1`: 200 и `status=UP` при доступной БД, 503 и `status=DOWN` при недоступной.
 
+## 16. Слой доступа к данным — лабораторная №6
+
+`domain/` содержит модели (dataclass, деньги в `Decimal`) и доменные ошибки. `repository/interfaces.py` описывает интерфейсы репозиториев и `UnitOfWork` через `typing.Protocol`; реализации на psycopg находятся в `repository/postgres/`. Все запросы параметризованы, ошибки SQLSTATE переводятся в доменные: 23505 → `AlreadyExistsError`, 23503 → `ConflictError`, 23514/22P02 → `InvalidInputError`, отсутствие строк → `NotFoundError`.
+
+Границу транзакции задает сервис через `UnitOfWork`: одно соединение из пула, все репозитории на нем, `COMMIT` при успехе и `ROLLBACK` при исключении. Резерв товаров под заказ блокирует строки `stock_balances` через `SELECT ... FOR UPDATE` в порядке `product_id`, поэтому параллельные заказы не продают один и тот же остаток дважды. Подробности — в [docs/lab6.md](docs/lab6.md).

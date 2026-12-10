@@ -28,6 +28,8 @@ def test_up_creates_erd_tables_and_reference_data(database_url):
 
 
 def test_down_removes_schema_and_up_restores_it(database_url):
+    migrations.reset_schema(database_url)  # down справочников возможен только без пользовательских данных
+    migrations.apply(database_url, "up")
     migrations.apply(database_url, "down")
     assert tables(database_url) == set()
 

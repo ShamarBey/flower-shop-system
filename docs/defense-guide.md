@@ -165,6 +165,29 @@ curl.exe -i http://127.0.0.1:8000/api/v1/health
 
 **Итог работы:** реальная БД со схемой из миграций и сервер, который честно сообщает о ее недоступности. Бизнес-операции поверх схемы появляются в ЛР6–7. [Ответы на контрольные вопросы №5](control-questions-lab5.md).
 
+## Лабораторная №6: как код достает данные из БД
+
+**Открыть:** [domain/](../src/flower_shop/domain/), [repository/interfaces.py](../src/flower_shop/repository/interfaces.py), [repository/postgres/](../src/flower_shop/repository/postgres/) и [описание ЛР6](lab6.md).
+
+**Объяснить:**
+
+> Бизнес-логика будет работать с объектами `Product`, `Order`, `User` и интерфейсами репозиториев, а не с SQL. Весь SQL для таблицы находится в одном классе-репозитории, запросы только параметризованные, а ошибки PostgreSQL превращаются в понятные доменные ошибки. Транзакцию открывает сервис через Unit of Work.
+
+Покажите по порядку:
+
+| Файл | Что показать |
+|---|---|
+| [domain/errors.py](../src/flower_shop/domain/errors.py) | Четыре доменные ошибки |
+| [domain/models.py](../src/flower_shop/domain/models.py) | `Product` с `Decimal`, `User.password_hash` с `repr=False`, расчет `Order.total` |
+| [interfaces.py](../src/flower_shop/repository/interfaces.py) | `ProductRepository`, `UserRepository`, `UnitOfWork`, ограничение страницы `clamp_page` |
+| [postgres/products.py](../src/flower_shop/repository/postgres/products.py) | `INSERT ... RETURNING`, явные столбцы, `ORDER BY created_at DESC, id`, проверка 0 строк |
+| [postgres/db.py](../src/flower_shop/repository/postgres/db.py) | `raise_mapped`: SQLSTATE → доменная ошибка |
+| [postgres/stock.py](../src/flower_shop/repository/postgres/stock.py) | `reserve` и `_lock_balances` с `FOR UPDATE` |
+
+Запустите интеграционные тесты по [чек-листу](defense-checklist.md#лабораторная-6) и покажите `test_get_by_email_is_safe_against_sql_injection` и `test_concurrent_reservations_cannot_oversell_last_items`.
+
+**Итог работы:** слой данных, проверенный на реальной PostgreSQL. HTTP-операции поверх него — в ЛР7. [Ответы на контрольные вопросы №6](control-questions-lab6.md).
+
 ## Если демонстрация не идет по плану
 
 | Наблюдение | Что проверить или объяснить |

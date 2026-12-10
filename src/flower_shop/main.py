@@ -9,7 +9,9 @@ from fastapi import FastAPI
 
 from flower_shop.api.health import router as health_router
 from flower_shop.config.settings import Settings
+from flower_shop.repository.interfaces import UnitOfWork
 from flower_shop.repository.postgres.pool import PostgresProbe, connect
+from flower_shop.repository.postgres.unit_of_work import PostgresUnitOfWorkFactory
 from flower_shop.service.health import HealthService
 
 logger = logging.getLogger("flower_shop")
@@ -20,6 +22,8 @@ class Container:
     """Готовые сервисы, которые HTTP-слой получает через app.state."""
 
     health: HealthService
+    # Фабрика транзакций с репозиториями PostgreSQL; ее получают сервисы.
+    uow: Callable[[], UnitOfWork] | None = None
 
 
 ContainerFactory = Callable[[Settings], tuple[Container, Callable[[], None]]]
@@ -38,6 +42,7 @@ def build_postgres_container(settings: Settings) -> tuple[Container, Callable[[]
             environment=settings.app_env,
             database=PostgresProbe(pool),
         ),
+        uow=PostgresUnitOfWorkFactory(pool),
     )
     return container, pool.close
 
