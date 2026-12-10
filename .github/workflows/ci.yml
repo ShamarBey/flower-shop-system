@@ -1,0 +1,92 @@
+# Проверка воспроизводимой сборки (ЛР10): чистый запуск Docker Compose,
+# health 200/503, журнал запросов, все тесты в контейнере и контракт OpenAPI.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare .env from template
+        run: |
+          cp .env.example .env
+          sed -i "s/^DB_PASSWORD=.*/DB_PASSWORD=ciPassword42/" .env
+          sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/" .env
+
+      - name: Clean start (P1)
+        run: |
+          docker compose down -v
+          docker compose up --build -d
+          for i in $(seq 1 60); do
+            state=$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q app)" 2>/dev/null || true)
+            [ "$state" = "healthy" ] && break
+            sleep 2
+          done
+          docker compose ps -a
+          docker compose logs migrate
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose ps -q app)")" = healthy
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps -aq migrate)")" = 0
+
+      - name: Schema and migrations
+        run: |
+          docker compose exec -T db psql -U app_user -d flower_shop -c "\dt"
+          docker compose exec -T db psql -U app_user -d flower_shop -tAc "SELECT version || ' ' || dirty FROM schema_migrations" | grep -x "2 false"
+
+      - name: Health UP and DOWN (P2, P3)
+        run: |
+          curl -fsS http://127.0.0.1:8081/api/v1/health | tee /dev/stderr | grep -q '"db":"UP"'
+          docker compose stop db
+          code=$(curl -s -o /tmp/down.json -w '%{http_code}' http://127.0.0.1:8081/api/v1/health)
+          cat /tmp/down.json; echo
+          test "$code" = 503 && grep -q '"db":"DOWN"' /tmp/down.json
+          docker compose start db
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8081/api/v1/health && break; sleep 2; done
+
+      - name: Demo scenario and access log (P4)
+        run: |
+          API=http://127.0.0.1:8081/api/v1
+          docker compose exec -T app python -m flower_shop.cli seed-demo
+          curl -fsS -X POST $API/auth/register -H 'Content-Type: application/json' \
+            -d '{"email":"anna@example.com","password":"StrongPass123","full_name":"Anna","phone":"+79991234567"}'
+          TOKEN=$(curl -fsS -X POST $API/auth/login -H 'Content-Type: application/json' \
+            -d '{"email":"anna@example.com","password":"StrongPass123"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+          curl -fsS "$API/orders" -H "Authorization: Bearer $TOKEN"
+          echo
+          docker compose logs --tail=20 app
+          docker compose logs app | grep -q 'flower_shop.access'
+          ! docker compose logs app | grep -E 'StrongPass123|Bearer|eyJ'
+
+      - name: Data survives restart
+        run: |
+          docker compose down
+          docker compose up -d
+          sleep 5
+          docker compose exec -T db psql -U app_user -d flower_shop -tAc "SELECT count(*) FROM users WHERE email = 'anna@example.com'" | grep -x 1
+
+      - name: All tests in container (P5)
+        run: docker compose --profile test run --rm tests
+
+      - name: Cleanup
+        if: always()
+        run: docker compose --profile test down -v
+
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: OpenAPI and docs (P6)
+        run: |
+          npm ci
+          npm run validate
