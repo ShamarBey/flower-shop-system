@@ -81,3 +81,11 @@
 5. `$env:TEST_DATABASE_URL = "postgresql://app_user:change_me@localhost:5432/flower_shop_test"`, затем `.\.venv\Scripts\python.exe -m pytest tests/integration -v` — все тесты PASSED.
 6. Показать в выводе шесть сценариев методички и тест конкурентного резерва; объяснить `SELECT ... FOR UPDATE`.
 7. Подготовить ответы из [control-questions-lab6.md](control-questions-lab6.md).
+
+## Лабораторная №7
+
+1. `docker compose up --build -d`, затем `docker compose exec app python -m flower_shop.cli seed-demo` — запомнить `id` клиента.
+2. Показать слои: `api/catalog.py` и `api/orders.py` (нет SQL и правил), `service/orders.py` (правила, нет HTTP), `api/errors.py` (единственное место ошибка → код), `main.py` → `build_services` (зависимости и часы передаются извне).
+3. Выполнить П1–П9 из [lab7.md](lab7.md) в Swagger `http://127.0.0.1:8081/docs` или curl; для П1, П6, П7 сделать снимки экрана.
+4. `.\.venv\Scripts\python.exe -m pytest tests/test_order_service.py -v` — модульные тесты без БД.
+5. Подготовить ответы из [control-questions-lab7.md](control-questions-lab7.md).

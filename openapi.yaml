@@ -119,6 +119,22 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /categories:
+    get:
+      tags: [Catalog]
+      summary: Получить категории каталога
+      operationId: listCategories
+      security: []
+      responses:
+        '200':
+          description: Категории
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Category'
+
   /products:
     get:
       tags: [Catalog]
@@ -139,8 +155,8 @@ paths:
           schema:
             type: boolean
             default: true
-        - $ref: '#/components/parameters/PageQuery'
         - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
       responses:
         '200':
           description: Страница каталога
@@ -163,10 +179,15 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProductCreateRequest'
+              $ref: '#/components/schemas/ProductRequest'
       responses:
         '201':
           description: Товар создан
+          headers:
+            Location:
+              description: Адрес созданного товара
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -198,17 +219,17 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-    patch:
+    put:
       tags: [Catalog]
-      summary: Частично обновить товар
-      operationId: updateProduct
-      description: Доступно менеджеру и администратору.
+      summary: Полностью заменить товар
+      operationId: replaceProduct
+      description: Доступно менеджеру и администратору. Архивирование выполняется значением is_active=false.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProductPatchRequest'
+              $ref: '#/components/schemas/ProductRequest'
       responses:
         '200':
           description: Товар обновлен
@@ -224,21 +245,25 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
     delete:
       tags: [Catalog]
-      summary: Архивировать товар
-      operationId: archiveProduct
-      description: Физическое удаление не выполняется; товар помечается неактивным. Доступно менеджеру и администратору.
+      summary: Удалить товар
+      operationId: deleteProduct
+      description: Удаляет товар без связанных записей. Товар с остатками, в черновиках или заказах защищен RESTRICT и возвращает 409; его архивируют через PUT с is_active=false. Доступно менеджеру и администратору.
       responses:
         '204':
-          description: Товар архивирован
+          description: Товар удален
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   /bouquet-drafts:
     get:
@@ -412,8 +437,8 @@ paths:
           required: false
           schema:
             $ref: '#/components/schemas/OrderStatus'
-        - $ref: '#/components/parameters/PageQuery'
         - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
       responses:
         '200':
           description: Страница заказов
@@ -657,14 +682,15 @@ components:
       schema:
         type: string
         format: uuid
-    PageQuery:
-      name: page
+    OffsetQuery:
+      name: offset
       in: query
       required: false
+      description: Сколько записей пропустить
       schema:
         type: integer
-        minimum: 1
-        default: 1
+        minimum: 0
+        default: 0
     LimitQuery:
       name: limit
       in: query
@@ -810,7 +836,7 @@ components:
       enum: [FLOWER, PACKAGING, DECOR, SERVICE]
     Product:
       type: object
-      required: [id, category_id, sku, name, product_type, unit, price, min_quantity, is_active]
+      required: [id, category_id, sku, name, product_type, unit, price, min_quantity, is_active, created_at]
       properties:
         id:
           $ref: '#/components/schemas/UUID'
@@ -844,7 +870,19 @@ components:
           example: 99
         is_active:
           type: boolean
-    ProductCreateRequest:
+        created_at:
+          type: string
+          format: date-time
+    Category:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+          example: Цветы
+    ProductRequest:
       type: object
       required: [category_id, sku, name, product_type, unit, price]
       properties:
@@ -880,37 +918,15 @@ components:
         is_active:
           type: boolean
           default: true
-    ProductPatchRequest:
-      type: object
-      minProperties: 1
-      properties:
-        name:
-          type: string
-          maxLength: 255
-        price:
-          type: number
-          format: double
-          minimum: 0
-        min_quantity:
-          type: number
-          format: double
-          minimum: 0.001
-        max_quantity:
-          type: number
-          format: double
-          minimum: 0.001
-          nullable: true
-        is_active:
-          type: boolean
     ProductListResponse:
       type: object
-      required: [items, page, limit, total]
+      required: [items, limit, offset, total]
       properties:
         items:
           type: array
           items:
             $ref: '#/components/schemas/Product'
-        page:
+        offset:
           type: integer
         limit:
           type: integer
@@ -1090,13 +1106,13 @@ components:
           format: date-time
     OrderListResponse:
       type: object
-      required: [items, page, limit, total]
+      required: [items, limit, offset, total]
       properties:
         items:
           type: array
           items:
             $ref: '#/components/schemas/OrderResponse'
-        page:
+        offset:
           type: integer
         limit:
           type: integer

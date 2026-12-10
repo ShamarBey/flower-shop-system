@@ -7,12 +7,21 @@ import logging
 
 from fastapi import FastAPI
 
+from flower_shop.api.bouquets import router as bouquets_router
+from flower_shop.api.catalog import router as catalog_router
+from flower_shop.api.errors import register_error_handlers
 from flower_shop.api.health import router as health_router
+from flower_shop.api.orders import router as orders_router
 from flower_shop.config.settings import Settings
 from flower_shop.repository.interfaces import UnitOfWork
 from flower_shop.repository.postgres.pool import PostgresProbe, connect
 from flower_shop.repository.postgres.unit_of_work import PostgresUnitOfWorkFactory
+from flower_shop.service.common import utc_now
+from flower_shop.service.drafts import DraftService
 from flower_shop.service.health import HealthService
+from flower_shop.service.orders import OrderService
+from flower_shop.service.products import ProductService
+from flower_shop.service.users import UserService
 
 logger = logging.getLogger("flower_shop")
 
@@ -22,8 +31,21 @@ class Container:
     """Готовые сервисы, которые HTTP-слой получает через app.state."""
 
     health: HealthService
-    # Фабрика транзакций с репозиториями PostgreSQL; ее получают сервисы.
-    uow: Callable[[], UnitOfWork] | None = None
+    users: UserService
+    products: ProductService
+    drafts: DraftService
+    orders: OrderService
+
+
+def build_services(health: HealthService, uow: Callable[[], UnitOfWork]) -> Container:
+    """Внедрение зависимостей: сервисы получают фабрику транзакций и часы извне."""
+    return Container(
+        health=health,
+        users=UserService(uow),
+        products=ProductService(uow),
+        drafts=DraftService(uow),
+        orders=OrderService(uow, clock=utc_now),
+    )
 
 
 ContainerFactory = Callable[[Settings], tuple[Container, Callable[[], None]]]
@@ -35,15 +57,13 @@ def build_postgres_container(settings: Settings) -> tuple[Container, Callable[[]
         settings.db_max_conns,
         target=f"{settings.db_host}:{settings.db_port}",
     )
-    container = Container(
-        health=HealthService(
-            app_name=settings.app_name,
-            version=settings.app_version,
-            environment=settings.app_env,
-            database=PostgresProbe(pool),
-        ),
-        uow=PostgresUnitOfWorkFactory(pool),
+    health = HealthService(
+        app_name=settings.app_name,
+        version=settings.app_version,
+        environment=settings.app_env,
+        database=PostgresProbe(pool),
     )
+    container = build_services(health, PostgresUnitOfWorkFactory(pool))
     return container, pool.close
 
 
@@ -68,5 +88,9 @@ def create_app(
         description="Сервер цветочного магазина. Полный проектный контракт находится в openapi.yaml.",
         lifespan=lifespan,
     )
+    register_error_handlers(app)
     app.include_router(health_router)
+    app.include_router(catalog_router)
+    app.include_router(bouquets_router)
+    app.include_router(orders_router)
     return app

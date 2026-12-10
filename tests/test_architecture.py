@@ -5,7 +5,7 @@ from flower_shop.service import health
 
 
 def test_service_layer_does_not_depend_on_transport_config_or_storage():
-    forbidden = {"fastapi", "starlette", "httpx", "requests", "pydantic", "config", "repository"}
+    forbidden = {"fastapi", "starlette", "httpx", "requests", "pydantic", "config", "postgres", "psycopg", "psycopg_pool"}
     folder = Path(health.__file__).parent
 
     for module in folder.rglob("*.py"):
@@ -22,5 +22,5 @@ def test_service_layer_does_not_depend_on_transport_config_or_storage():
             for imported in imports:
                 assert forbidden.isdisjoint(imported.split(".")), (
                     f"Service layer {module.name} imports {imported}; "
-                    "keep HTTP, configuration and storage details in outer layers"
+                    "services may use repository interfaces, but not HTTP, configuration or PostgreSQL"
                 )
