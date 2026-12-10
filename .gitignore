@@ -35,3 +35,7 @@ bin/
 
 # Local study source
 Lab01_Architecture.pdf
+
+# Локальные симлинки окружения в рабочих копиях
+.venv
+node_modules

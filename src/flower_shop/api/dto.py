@@ -9,7 +9,15 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, PlainSerializer
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    ValidationInfo,
+    field_validator,
+)
 
 from flower_shop.domain.models import (
     BouquetDraft,
@@ -24,17 +32,37 @@ from flower_shop.service.drafts import DraftCheck
 
 Number = Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="json")]
 
+# Правила не слабее ограничений БД из ЛР5: NUMERIC(12,2) для денег, NUMERIC(10,3) для количеств.
+Price = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+Quantity = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=3)]
+Text = Annotated[str, Field(min_length=1)]
 
-class ProductRequest(BaseModel):
+
+class RequestModel(BaseModel):
+    """Строгий разбор тела: неизвестные поля запрещены (защита от массового присваивания)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class ProductRequest(RequestModel):
     category_id: UUID
-    sku: str
-    name: str
+    sku: Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")]
+    name: Annotated[str, Field(min_length=1, max_length=255)]
     product_type: ProductType
-    unit: str
-    price: Decimal
-    min_quantity: Decimal = Decimal("1")
-    max_quantity: Decimal | None = None
+    unit: Annotated[str, Field(min_length=1, max_length=20)]
+    price: Price
+    min_quantity: Quantity = Decimal("1")
+    max_quantity: Quantity | None = None
     is_active: bool = True
+
+    @field_validator("max_quantity")
+    @classmethod
+    def max_not_less_than_min(cls, value: Decimal | None, info: ValidationInfo) -> Decimal | None:
+        """Связь двух полей: максимум не меньше минимума (CHECK chk_products_quantity_range)."""
+        minimum = info.data.get("min_quantity")
+        if value is not None and minimum is not None and value < minimum:
+            raise ValueError("must be greater than or equal to min_quantity")
+        return value
 
 
 class ProductResponse(BaseModel):
@@ -76,17 +104,17 @@ class CategoryResponse(BaseModel):
         return cls(id=c.id, name=c.name)
 
 
-class DraftCreateRequest(BaseModel):
-    name: str | None = None
+class DraftCreateRequest(RequestModel):
+    name: Annotated[str, Field(min_length=1, max_length=255)] | None = None
 
 
-class DraftItemRequest(BaseModel):
+class DraftItemRequest(RequestModel):
     product_id: UUID
-    quantity: Decimal
+    quantity: Quantity
 
 
-class DraftItemQuantityRequest(BaseModel):
-    quantity: Decimal
+class DraftItemQuantityRequest(RequestModel):
+    quantity: Quantity
 
 
 class DraftItemResponse(BaseModel):
@@ -137,16 +165,24 @@ class DraftValidationResponse(BaseModel):
         )
 
 
-class OrderCreateRequest(BaseModel):
+class OrderCreateRequest(RequestModel):
     draft_id: UUID
     fulfillment_type: FulfillmentType
-    scheduled_at: datetime
-    delivery_address: str | None = None
-    comment: str | None = None
+    scheduled_at: AwareDatetime  # время обязательно с часовым поясом
+    delivery_address: Annotated[str, Field(max_length=500)] | None = Field(default=None, validate_default=True)
+    comment: Annotated[str, Field(max_length=1000)] | None = None
+
+    @field_validator("delivery_address")
+    @classmethod
+    def address_required_for_delivery(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """Связь двух полей: для DELIVERY нужен непустой адрес (CHECK chk_orders_delivery_address)."""
+        if info.data.get("fulfillment_type") is FulfillmentType.DELIVERY and not value:
+            raise ValueError("is required when fulfillment_type is DELIVERY")
+        return value
 
 
-class CancelOrderRequest(BaseModel):
-    reason: str | None = None
+class CancelOrderRequest(RequestModel):
+    reason: Annotated[str, Field(max_length=255)] | None = None  # stock_movements.reason VARCHAR(255)
 
 
 class OrderItemResponse(BaseModel):
